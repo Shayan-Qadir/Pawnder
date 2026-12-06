@@ -51,27 +51,38 @@ def validate_games(path: Path) -> list[dict[str, Any]]:
 
 
 def validate_candidates(path: Path) -> list[dict[str, Any]]:
-    """Validate a candidate bank: schema and legal FENs only."""
-    bank = _load(path)
+    """Validate a candidate bank file: schema and legal FENs only."""
+    return validate_candidate_list(_load(path), str(path))
+
+
+def validate_candidate_list(bank: list[Any], label: str = "batch") -> list[dict[str, Any]]:
+    """Validate an in-memory bank / new data batch (used by the batch API)."""
+    if not isinstance(bank, list):
+        raise ValidationError(f"{label} must be a list")
     if len(bank) < 2:
-        raise ValidationError(f"{path} needs at least 2 candidates, got {len(bank)}")
+        raise ValidationError(f"{label} needs at least 2 candidates, got {len(bank)}")
     seen: set[str] = set()
     for i, cand in enumerate(bank):
         if not isinstance(cand, dict):
-            raise ValidationError(f"{path}[{i}] is not an object")
+            raise ValidationError(f"{label}[{i}] is not an object")
         missing = CANDIDATE_KEYS - cand.keys()
         if missing:
-            raise ValidationError(f"{path}[{i}] missing keys: {sorted(missing)}")
+            raise ValidationError(f"{label}[{i}] missing keys: {sorted(missing)}")
         fen = str(cand["fen"])
         try:
-            Board(fen)  # rejects illegal boards
+            if not Board(fen).is_valid():
+                raise ValueError("invalid position")
         except ValueError as exc:
-            raise ValidationError(f"{path}[{i}] has illegal FEN: {fen!r}") from exc
+            raise ValidationError(f"{label}[{i}] has illegal FEN: {fen!r}") from exc
         if fen in seen:
-            raise ValidationError(f"{path}[{i}] duplicate FEN: {fen!r}")
+            raise ValidationError(f"{label}[{i}] duplicate FEN: {fen!r}")
         seen.add(fen)
-        if not 0 <= float(cand["clock_remaining"]) <= 3600:
-            raise ValidationError(f"{path}[{i}] has out-of-range clock")
+        try:
+            clock = float(cand["clock_remaining"])
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(f"{label}[{i}] has non-numeric clock") from exc
+        if not 0 <= clock <= 3600:
+            raise ValidationError(f"{label}[{i}] has out-of-range clock")
     return bank
 
 

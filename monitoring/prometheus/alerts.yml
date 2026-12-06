@@ -1,0 +1,45 @@
+groups:
+  - name: pawnder
+    rules:
+      - alert: PawnderInputDrift
+        expr: pawnder_drift_detected == 1
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Input drift detected ({{ $value }})"
+          description: "Share of drifted features = {{ with query \"pawnder_drift_share\" }}{{ . | first | value | humanizePercentage }}{{ end }}. Auto-retraining is triggered by the API."
+
+      - alert: PawnderHighErrorRate
+        expr: |
+          sum(rate(pawnder_http_errors_total[5m]))
+            / clamp_min(sum(rate(pawnder_http_requests_total[5m])), 1e-9) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of API requests are failing"
+
+      - alert: PawnderSlowPredictions
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(pawnder_http_request_duration_seconds_bucket{route="/api/scenario/predict"}[5m]))) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 /api/scenario/predict latency above 500 ms"
+
+      - alert: PawnderRetrainFailed
+        expr: increase(pawnder_retrain_runs_total{outcome="failed"}[30m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A retraining run failed"
+
+      - alert: PawnderModelRolledBack
+        expr: increase(pawnder_model_rollbacks_total[30m]) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "The champion model was rolled back"

@@ -1,6 +1,6 @@
 FROM python:3.11-slim
 
-# Install system dependencies & Stockfish
+# Stockfish for live practice + blunder extraction; curl for the healthcheck.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     stockfish \
     curl \
@@ -8,24 +8,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy dependency requirements
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Serving dependencies only (no DVC/DagsHub/pytest) keep the image small.
+COPY requirements-serve.txt .
+RUN pip install --no-cache-dir -r requirements-serve.txt
 
-# Copy source code and configuration
 COPY src/ ./src/
 COPY data/ ./data/
 COPY models_saved/ ./models_saved/
-COPY params.yaml .
-COPY pytest.ini .
-# DVC pipeline files so `dvc repro` also works inside the container
-COPY dvc.yaml dvc.lock .dvcignore ./
-COPY .dvc/ ./.dvc/
+COPY params.yaml pytest.ini ./
 COPY scripts/ ./scripts/
 
-ENV STOCKFISH_PATH=/usr/games/stockfish
-ENV PYTHONUNBUFFERED=1
+ENV STOCKFISH_PATH=/usr/games/stockfish \
+    PYTHONUNBUFFERED=1 \
+    MLFLOW_DISABLE_AGENT_HINT=1
 
 EXPOSE 8000
 
-CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# ONE worker on purpose: the drift window, Prometheus collectors and the
+# retraining controller live in-process.
+CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -11,7 +11,7 @@ This is the simple version. The serious version with exact numbers is in
 It does **not** draw a new chess position. It never makes up a board. It only
 picks from blunders that really happened in **your** Chess.com games.
 
-![How the model picks a drill](docs/images/model_flow.png)
+![How the model picks a drill](images/model_flow.png)
 
 ---
 
@@ -102,7 +102,7 @@ We did not guess. We did not run an A/B test.
 
 We took each player's games in time order and cut them:
 
-![Chronological train/test split](docs/images/holdout_split.png)
+![Chronological train/test split](images/holdout_split.png)
 
 The model learned from the older games. We then asked it to pick drills for the
 newer games it had never seen. We compared it to four simple ways of picking:
@@ -114,21 +114,21 @@ newer games it had never seen. We compared it to four simple ways of picking:
 
 ### Did it pick the right *kind* of mistake?
 
-![Category comparison](docs/images/category_comparison.png)
+![Category comparison](images/category_comparison.png)
 
 **97.4%** of the time the model picked a drill from the same failure category as
 the player's later real blunder. The simple methods were around 71–79%.
 
 ### Did it pick a board that looked like the real later blunder?
 
-![Board similarity comparison](docs/images/similarity_comparison.png)
+![Board similarity comparison](images/similarity_comparison.png)
 
 Similarity **0.982** for the model vs **0.789** for random. Think of 1.0 as
 “almost the same board shape”.
 
 ### Was the real answer somewhere in its top 5?
 
-![Top-5 comparison](docs/images/top5_comparison.png)
+![Top-5 comparison](images/top5_comparison.png)
 
 **68.9%** versus about **6.9%** chance.
 

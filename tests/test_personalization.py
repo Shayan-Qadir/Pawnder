@@ -219,8 +219,13 @@ def test_reimport_scans_new_games_and_retrains_fresh_model(isolated_storage, mon
 
     def fake_train(username, candidates, pairs):
         train_calls.append((username, len(candidates), len(pairs)))
-        # Simulate the checkpoint saved by the real trainer.
-        (ur.USER_MODEL_DIR / f"{username}.pt").write_bytes(b"fake-checkpoint")
+        # Simulate the checkpoint saved by the real trainer, including which
+        # champion version it was fine-tuned from (Phase 2 staleness check).
+        import torch
+        from src.registry.model_registry import get_registry
+
+        torch.save({"base_version": get_registry().champion_version()},
+                   ur.USER_MODEL_DIR / f"{username}.pt")
         return True
 
     monkeypatch.setattr(train_mod, "train_personalized_model", fake_train)

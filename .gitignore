@@ -1,99 +1,41 @@
-PressureLab_Revised_One_Page_Proposal.pdf
-
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
 .Python
 env/
 build/
-develop-eggs/
 dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
+.eggs/
 .pytest_cache/
 .coverage
 htmlcov/
-
-# Node / Frontend
-node_modules/
-frontend/node_modules/
-frontend/dist/
-.npm
-*.log
-
-# Models & Data Cache
-*.pt
-mlflow.db
-mlruns/
-mlflow_artifacts/
-.dvc/cache
-
-# Per-user runtime artifacts (generated on import; never commit player data).
-# Exception: demo user datasets are versioned with DVC for reproducible eval.
-data/candidate_bank/users/*
-!data/candidate_bank/users/*.dvc
-data/processed/user_profiles/
-data/raw/*_games.json
-!data/raw/bonc_1_games.json.dvc
-!data/raw/1tshassan_games.json.dvc
-models_saved/users/
-
-# Local runtime setup
 .venv/
-bin/
-!models_saved/.gitkeep
-
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-.pytest_cache/
-.coverage
-htmlcov/
+venv/
 
 # Node / Frontend
 node_modules/
-frontend/node_modules/
 frontend/dist/
 .npm
 *.log
 
-# Models & Data Cache
+# Local binaries (Stockfish) and secrets
+bin/
+.env
+.dvc/config.local
+
+# Models & experiment stores (models are versioned with DVC + MLflow)
 *.pt
 mlflow.db
 mlruns/
 mlflow_artifacts/
 .dvc/cache
+
+# Phase 2 runtime state: registry copies, drift windows, retrain logs
+models_saved/registry/
+data/monitoring/
+data/incoming/
 
 # Per-user runtime artifacts (generated on import; never commit player data).
 # Exception: demo user datasets are versioned with DVC for reproducible eval.
@@ -101,6 +43,7 @@ data/candidate_bank/users/*
 !data/candidate_bank/users/*.dvc
 data/processed/user_profiles/
 data/raw/*_games.json
-!data/raw/bonc_1_games.json.dvc
 !data/raw/1tshassan_games.json.dvc
 models_saved/users/
+!models_saved/.gitkeep
+reports/

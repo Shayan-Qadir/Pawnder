@@ -8,7 +8,7 @@ more often than random, most-recent, majority-class or a hand-written rule?
 The evaluated model is fine-tuned only on the earlier 80% of each player's
 games, so no later target is leaked. This is an offline ranking evaluation over
 an existing private bank, not an A/B test. Full interpretation and limitations
-are in MODEL_JUSTIFICATION.md.
+are in docs/MODEL_JUSTIFICATION.md.
 """
 from __future__ import annotations
 

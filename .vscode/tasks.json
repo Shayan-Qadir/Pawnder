@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Frontend: npm run dev",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Train challenger (CI-identical)",
+      "type": "shell",
+      "command": "python -m src.training.train_base --out models_saved/challenger.pt --no-register",
+      "problemMatcher": []
+    },
+    {
+      "label": "Feed drifted batch to local API",
+      "type": "shell",
+      "command": "python scripts/simulate_drift.py --api http://localhost:8000 --watch",
+      "problemMatcher": []
+    }
+  ]
+}

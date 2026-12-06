@@ -16,6 +16,13 @@ MODELS_DIR = BASE_DIR / "models_saved"
 USER_BANK_DIR = CANDIDATE_BANK_DIR / "users"
 USER_PROFILE_DIR = PROCESSED_DATA_DIR / "user_profiles"
 USER_MODEL_DIR = MODELS_DIR / "users"
+# Phase 2: versioned champion/challenger copies, live monitoring state, new
+# data batches waiting for retraining, and the frozen evaluation set.
+REGISTRY_DIR = MODELS_DIR / "registry"
+MONITORING_DIR = DATA_DIR / "monitoring"
+INCOMING_DIR = DATA_DIR / "incoming"
+EVAL_DIR = DATA_DIR / "eval"
+FIXED_TEST_SET_PATH = EVAL_DIR / "fixed_test_set.json"
 
 for d in [
     DATA_DIR,
@@ -26,6 +33,10 @@ for d in [
     USER_PROFILE_DIR,
     MODELS_DIR,
     USER_MODEL_DIR,
+    REGISTRY_DIR,
+    MONITORING_DIR,
+    INCOMING_DIR,
+    EVAL_DIR,
 ]:
     d.mkdir(parents=True, exist_ok=True)
 
@@ -55,6 +66,12 @@ class Settings(BaseModel):
     HISTORY_HIDDEN_DIM: int = 256
     CLOCK_BUCKETS: list[str] = ["0-30s", "30-60s", "60-120s", "120s+"]
     RATING_BANDS: list[str] = ["<1000", "1000-1200", "1200-1400", "1400-1600", "1600-1800", "1800+"]
+
+    # Phase 2 operations. OPS_TOKEN protects the mutating /api/ops endpoints on a
+    # public deployment (send it as the X-Ops-Token header); empty = open (local).
+    REGISTERED_MODEL_NAME: str = "pawnder-scenario-ranker"
+    OPS_TOKEN: str = os.getenv("OPS_TOKEN", "")
+    AUTO_RETRAIN: bool = os.getenv("AUTO_RETRAIN", "true").lower() in ("1", "true", "yes")
 
 
 settings = Settings()

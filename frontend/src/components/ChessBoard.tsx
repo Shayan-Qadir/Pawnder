@@ -15,6 +15,8 @@ interface ChessBoardProps {
   disabled?: boolean;
   animateMove?: MoveAnimation | null;
   evalPercent?: number;
+  /** Model saliency per square (0..1), drawn as a heat overlay when set. */
+  heatmap?: Record<string, number> | null;
 }
 
 interface ActiveAnimation {
@@ -80,6 +82,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   disabled = false,
   animateMove = null,
   evalPercent = 50,
+  heatmap = null,
 }) => {
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [legalTargets, setLegalTargets] = useState<Square[]>([]);
@@ -350,6 +353,15 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   >
                     {file}
                   </span>
+                )}
+
+                {/* Saliency heat overlay (model explanation) */}
+                {heatmap && (heatmap[square] ?? 0) > 0.15 && (
+                  <span
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ backgroundColor: `rgba(239, 68, 68, ${(0.75 * Math.pow(heatmap[square] ?? 0, 1.5)).toFixed(2)})` }}
+                    title={`saliency ${(heatmap[square] ?? 0).toFixed(2)}`}
+                  />
                 )}
 
                 {/* Legal move target dot / ring */}

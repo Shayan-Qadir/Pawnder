@@ -156,6 +156,23 @@ def _fetch_games_cached(username: str, max_months: int) -> list[dict[str, Any]]:
 USER_CACHE: dict[str, dict[str, Any]] = {}
 
 
+def _private_model_is_current(username: str) -> bool:
+    """False if the private model was fine-tuned from an older champion."""
+    path = USER_MODEL_DIR / f"{username}.pt"
+    if not path.exists():
+        return False
+    try:
+        import torch
+        from src.registry.model_registry import get_registry
+
+        meta = torch.load(path, map_location="cpu", weights_only=True)
+        base = meta.get("base_version")
+        champion = get_registry().champion_version()
+        return base == champion or (base is None and champion in (None, 1))
+    except Exception:  # pragma: no cover - unreadable checkpoint => retrain
+        return False
+
+
 @router.post("/import", response_model=UserProfileResponse)
 def import_user(req: UserImportRequest):
     """
@@ -184,6 +201,7 @@ def import_user(req: UserImportRequest):
         and _private_blunders(username)
         and (USER_MODEL_DIR / f"{username}.pt").exists()
         and prev_profile.get("personalized_model")
+        and _private_model_is_current(username)
     ):
         fast_profile = dict(prev_profile)
         fast_profile["model_reused"] = True
@@ -292,6 +310,15 @@ def import_user(req: UserImportRequest):
     bank_mgr = CandidateBankManager.for_user(username)
     bank_mgr.save_candidates(all_blunders)
 
+    # Live input monitoring: newly extracted blunders are new model inputs.
+    if fresh_blunders:
+        try:
+            from src.monitoring.drift import monitor
+
+            monitor.observe_inputs(fresh_blunders, source="import")
+        except Exception as exc:  # pragma: no cover
+            logger.warning("drift monitor unavailable: %s", exc)
+
     # Train from scratch only when this import actually produced new data.
     # A repeated import with no newly available games reuses the existing
     # private checkpoint instead of paying ~15 s for an identical retrain.
@@ -303,6 +330,7 @@ def import_user(req: UserImportRequest):
         or not model_path.exists()
         or bool(newly_available)
         or bool(fresh_blunders)
+        or not _private_model_is_current(username)
     )
     training_pairs = int((prev_profile or {}).get("training_pairs", 0))
 

@@ -17,8 +17,18 @@ def test_user_import():
     assert "weaknesses" in data
     assert isinstance(data["weaknesses"], list)
 
+def _seed_bank(username: str) -> None:
+    from src.api.routes.scenario import get_default_candidates
+    from src.training.dataset import CandidateBankManager
+
+    CandidateBankManager.for_user(username).save_candidates(
+        [dict(c, owner=username) for c in get_default_candidates()]
+    )
+
+
 def test_scenario_predict():
     client.post("/api/user/import", json={"username": "bonc_1", "max_months": 1})
+    _seed_bank("bonc_1")
     res = client.post(
         "/api/scenario/predict",
         json={"username": "bonc_1", "player_rating": 1300, "use_baseline": False},

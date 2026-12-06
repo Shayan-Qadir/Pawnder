@@ -25,3 +25,12 @@ mlflow_export_tmp/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Phase 2 runtime state is mounted as a volume, never baked into images
+data/monitoring
+data/incoming
+models_saved/registry
+models_saved/users
+reports
+.vscode
+.github

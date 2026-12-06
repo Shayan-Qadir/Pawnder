@@ -200,47 +200,6 @@ def encode_history_tensor(
     return torch.stack(steps).unsqueeze(0)
 
 
-def build_training_pairs(
-    raw_games: list[dict[str, Any]],
-    username: str,
-    bank: list[dict[str, Any]],
-    detector: Any,
-    player_rating: float = 1300.0,
-    max_seq_len: int = 5,
-) -> list[dict[str, Any]]:
-    """
-    Convert parsed game history into (history -> target candidate) pairs.
-
-    Only strictly earlier blunders are used as history for a target blunder,
-    which prevents temporal leakage.
-    """
-    from src.data.game_parser import GameParser
-
-    fen_to_idx = {c["fen"]: i for i, c in enumerate(bank)}
-    history: list[dict[str, Any]] = []
-    pairs: list[dict[str, Any]] = []
-
-    for raw in raw_games:
-        parsed = GameParser.parse_pgn(raw.get("pgn", ""), target_username=username)
-        if parsed is None:
-            continue
-        scenarios = detector.extract_scenarios_from_game(parsed)
-        for scenario in scenarios:
-            idx = fen_to_idx.get(scenario["fen"])
-            if idx is not None and history:
-                pairs.append(
-                    {
-                        "history": [dict(h, player_rating=player_rating) for h in history[-max_seq_len:]],
-                        "target_candidate_idx": idx,
-                        "target_clock_bucket": scenario["clock_bucket"],
-                        "target_rating_band": scenario["opponent_rating_band"],
-                    }
-                )
-            history.append(dict(scenario, player_rating=player_rating))
-
-    return pairs
-
-
 def build_training_pairs_from_bank(
     raw_games: list[dict[str, Any]],
     username: Optional[str],

@@ -1,0 +1,14 @@
+# MLflow tracking server + model registry, pinned to the client version in
+# requirements-serve.txt so registry/alias APIs always match.
+FROM python:3.11-slim
+RUN pip install --no-cache-dir "mlflow==3.18.0"
+# MLflow 3 rejects unknown Host headers (DNS-rebinding guard). Allow the
+# in-compose name used by the API and the VM's public name used by browsers.
+ENV MLFLOW_ALLOWED_HOSTS="mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,*.cloudapp.azure.com,*.cloudapp.azure.com:5000" \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    DO_NOT_TRACK=true
+EXPOSE 5000
+CMD mlflow server --host 0.0.0.0 --port 5000 \
+    --backend-store-uri sqlite:////mlflow/mlflow.db \
+    --serve-artifacts --artifacts-destination /mlflow_artifacts \
+    --allowed-hosts "$MLFLOW_ALLOWED_HOSTS"

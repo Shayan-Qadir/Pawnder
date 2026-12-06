@@ -42,6 +42,15 @@ def _md5(path: Path) -> str:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Pretrain the global model on the Lichess base dataset")
+    parser.add_argument("--out", type=Path, default=MODELS_DIR / "scenario_model.pt",
+                        help="checkpoint path (CI writes the challenger elsewhere)")
+    parser.add_argument("--no-register", action="store_true",
+                        help="do not register in MLflow (used by the CI eval gate)")
+    args = parser.parse_args()
+
     logging.basicConfig(level=logging.INFO)
     params = load_params()
     train_params = params.get("train", {})
@@ -81,7 +90,7 @@ if __name__ == "__main__":
             epochs=int(train_params.get("epochs", 5)),
             batch_size=int(train_params.get("batch_size", 8)),
             lr=float(train_params.get("lr", 1e-3)),
-            save_path=MODELS_DIR / "scenario_model.pt",
+            save_path=args.out,
             bank_mgr=bank_mgr,
             metadata={
                 "base_dataset": "lichess",
@@ -94,10 +103,11 @@ if __name__ == "__main__":
             "train_pairs": len(samples),
             "bank_size": len(candidates),
         })
-        log_artifact(MODELS_DIR / "scenario_model.pt")
-        version = register_model(MODELS_DIR / "scenario_model.pt")
-        if version:
-            result["registered_model_version"] = version
+        if not args.no_register:
+            log_artifact(args.out)
+            version = register_model(args.out)
+            if version:
+                result["registered_model_version"] = version
 
     result["base_dataset"] = "lichess"
     print("Base training result:", result)

@@ -30,6 +30,7 @@ class ScenarioPredictRequest(BaseModel):
     player_rating: int = 1200
     use_baseline: bool = False
     target_elo: Optional[int] = None  # legacy override; scenario now supplies its own Elo
+    explain: bool = True  # attach confidence / saliency / history-influence explanation
 
 
 class ScenarioResponse(BaseModel):
@@ -41,6 +42,37 @@ class ScenarioResponse(BaseModel):
     opponent_rating_band: str
     target_elo: int
     reason: str
+    # Phase 2: which model served this, how sure it was, and why.
+    model_kind: str = "global"  # private | global | baseline | fallback
+    model_version: Optional[int] = None  # registry champion version
+    private_model_stale: bool = False  # private model predates the current champion
+    confidence: Optional[float] = None
+    inference_ms: Optional[float] = None
+    explanation: Optional[dict[str, Any]] = None
+
+
+class BatchIngestRequest(BaseModel):
+    name: str = Field(default="batch", description="Label for the new data batch")
+    scenarios: list[dict[str, Any]] = Field(..., description="Chronological blunder scenarios")
+    as_user: Optional[str] = Field(
+        default=None, description="Also expose the batch as a playable user bank (demo)"
+    )
+
+
+class SimulateDriftRequest(BaseModel):
+    n: int = Field(default=100, ge=10, le=400)
+    seed: int = 2026
+    as_user: Optional[str] = "drift_demo"
+
+
+class RetrainRequest(BaseModel):
+    reason: str = "manual retrain from Ops panel"
+    sabotage: bool = False  # deliberately bad challenger -> demonstrates rejection
+
+
+class RollbackRequest(BaseModel):
+    to_version: Optional[int] = None
+    reason: str = "manual rollback from Ops panel"
 
 
 class PracticeMoveRequest(BaseModel):

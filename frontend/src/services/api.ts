@@ -22,6 +22,44 @@ export interface Scenario {
   opponent_rating_band: string;
   target_elo: number;
   reason: string;
+  model_kind?: 'private' | 'global' | 'baseline' | 'fallback';
+  model_version?: number | null;
+  private_model_stale?: boolean;
+  confidence?: number | null;
+  inference_ms?: number | null;
+  explanation?: Explanation | null;
+}
+
+export interface Explanation {
+  confidence: number;
+  uncertainty: number;
+  bank_size: number;
+  top_alternatives: {
+    rank: number;
+    probability: number;
+    reason: string;
+    clock_bucket: string;
+    opponent_rating_band: string;
+    fen: string;
+    selected: boolean;
+  }[];
+  score_components: {
+    learned_history_pattern: number;
+    similarity_to_last_blunder: number;
+    total: number;
+  };
+  history_influence: {
+    step: number;
+    reason: string;
+    clock_remaining?: number;
+    ply?: number;
+    influence: number;
+    raw_score_drop: number;
+  }[];
+  saliency: Record<string, number>;
+  predicted_clock_bucket: Record<string, number>;
+  predicted_rating_band: Record<string, number>;
+  methods: Record<string, string>;
 }
 
 export interface PracticeMoveResult {
@@ -102,3 +140,32 @@ export async function sendFeedback(
     }),
   });
 }
+
+// ---- Ops (monitoring, retraining, registry) ------------------------------
+
+function opsHeaders(token?: string): HeadersInit {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) h['X-Ops-Token'] = token;
+  return h;
+}
+
+async function opsPost(path: string, body: unknown, token?: string) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: opsHeaders(token),
+    body: JSON.stringify(body ?? {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  return data;
+}
+
+export const getOpsStatus = async () => (await fetch(`${API_BASE}/ops/status`)).json();
+export const getDrift = async () => (await fetch(`${API_BASE}/monitoring/drift`)).json();
+export const simulateDrift = (token?: string, n = 100) =>
+  opsPost(`${API_BASE}/ops/simulate-drift`, { n, as_user: 'drift_demo' }, token);
+export const triggerRetrain = (token?: string, sabotage = false) =>
+  opsPost(`${API_BASE}/ops/retrain`, { sabotage, reason: sabotage ? 'Ops panel: sabotaged challenger demo' : 'Ops panel: manual retrain' }, token);
+export const rollbackModel = (token?: string, toVersion?: number) =>
+  opsPost(`${API_BASE}/ops/rollback`, { to_version: toVersion ?? null }, token);
+export const resetDriftWindow = (token?: string) => opsPost(`${API_BASE}/monitoring/reset`, {}, token);

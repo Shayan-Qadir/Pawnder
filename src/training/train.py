@@ -5,6 +5,7 @@ Logs metrics and parameters, saves checkpoints.
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Optional
 import torch
@@ -124,7 +125,12 @@ def train_scenario_model(
     }
     if metadata:
         checkpoint.update(metadata)
-    torch.save(checkpoint, out_path)
+    # Write-then-rename: the API may torch.load this path at any moment.
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+    torch.save(checkpoint, tmp_path)
+    os.replace(tmp_path, out_path)
 
     return {
         "status": "success",
@@ -148,8 +154,13 @@ def train_personalized_model(
     if len(pairs) < 2 or len(bank) < 2:
         return None
 
+    from src.registry.model_registry import champion_checkpoint, get_registry
+
     bank_mgr = CandidateBankManager.for_user(username)
-    global_checkpoint = MODELS_DIR / "scenario_model.pt"
+    # Fine-tune from whatever version is champion right now, and remember it,
+    # so a later promotion/rollback can tell this private model is stale.
+    global_checkpoint = champion_checkpoint()
+    base_version = get_registry().champion_version()
     out_path = USER_MODEL_DIR / f"{username}.pt"
 
     result = train_scenario_model(
@@ -161,70 +172,9 @@ def train_personalized_model(
         save_path=out_path,
         bank_mgr=bank_mgr,
         init_from=global_checkpoint if global_checkpoint.exists() else None,
+        metadata={"base_version": base_version, "owner": username},
     )
     result["owner"] = username
+    result["base_version"] = base_version
     result["personalized"] = True
     return result
-
-
-if __name__ == "__main__":
-    """DVC train stage: real chronologically-paired samples when data is available."""
-    logging.basicConfig(level=logging.INFO)
-
-    from src.config import RAW_DATA_DIR
-    from src.data.chess_com_client import load_params
-    from src.training.dataset import build_training_pairs_from_bank
-
-    params = load_params()
-    train_params = params.get("train", {})
-    username = str(params.get("data", {}).get("username", "bonc_1")).lower()
-
-    bank_mgr = CandidateBankManager()
-    candidates = bank_mgr.load_candidates()
-
-    # Seed defaults if the extraction stage has not produced a bank yet.
-    if not candidates:
-        from src.api.routes.scenario import get_default_candidates
-
-        candidates = get_default_candidates()
-        bank_mgr.save_candidates(candidates)
-
-    raw_games: list[dict[str, Any]] = []
-    raw_path = RAW_DATA_DIR / f"{username}_games.json"
-    if raw_path.exists():
-        with open(raw_path, "r", encoding="utf-8") as f:
-            raw_games = json.load(f)
-    raw_games = raw_games[: int(params.get("extract", {}).get("max_games", 30))]
-
-    samples: list[dict[str, Any]] = []
-    if raw_games and len(candidates) > 1:
-        samples = build_training_pairs_from_bank(raw_games, username, candidates)
-        logger.info("Built %d real training pairs from the extracted bank", len(samples))
-
-    if not samples:
-        logger.warning("No real pairs available; falling back to synthetic smoke data")
-        samples = [
-            {
-                "history": [
-                    {
-                        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
-                        "clock_remaining": 590.0,
-                        "player_rating": 1300,
-                        "opponent_rating": 1350,
-                        "ply": 2,
-                    }
-                ],
-                "target_candidate_idx": 0,
-                "target_clock_bucket": "60-120s",
-                "target_rating_band": "1200-1400",
-            }
-        ]
-
-    result = train_scenario_model(
-        samples,
-        candidates,
-        epochs=int(train_params.get("epochs", 5)),
-        batch_size=int(train_params.get("batch_size", 8)),
-        lr=float(train_params.get("lr", 1e-3)),
-    )
-    print("Training result:", result)

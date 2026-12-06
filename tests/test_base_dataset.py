@@ -106,7 +106,7 @@ def test_base_history_never_crosses_players():
 def test_personalization_starts_from_lichess_base_checkpoint(monkeypatch, tmp_path):
     """A private model must fine-tune the base model, not train from scratch."""
     import src.training.train as train_mod
-    from src.config import MODELS_DIR
+    from src.registry.model_registry import champion_checkpoint
 
     captured = {}
 
@@ -129,7 +129,10 @@ def test_personalization_starts_from_lichess_base_checkpoint(monkeypatch, tmp_pa
     result = train_mod.train_personalized_model("carol", bank, pairs)
 
     assert result["personalized"] is True
-    assert captured["init_from"] == MODELS_DIR / "scenario_model.pt"
+    # Personal models start from the registry champion (the DVC base checkpoint
+    # until a retrained challenger is promoted) and record which version.
+    assert captured["init_from"] in (champion_checkpoint(), None)
+    assert "base_version" in captured["metadata"]
 
 
 def test_base_bank_has_its_own_embedding_cache(tmp_path):

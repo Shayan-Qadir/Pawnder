@@ -36,3 +36,30 @@ train:
 gate:
   max_latency_ms: 150.0
   min_legality_pct: 100.0
+  # A challenger may not be worse than the champion by more than this on any
+  # gated metric of the frozen test set. 0.05 ~= one held-out pair (n~29), so
+  # Windows-vs-Linux float noise cannot flip the gate on its own.
+  tolerance: 0.05
+  gated_metrics: [top5, category, clock_bucket_acc, rating_band_acc]
+  personalize_epochs: 5
+
+# Live input/prediction drift (PSI + Kolmogorov-Smirnov vs training reference).
+monitoring:
+  window_size: 500
+  # PSI/KS need enough distinct positions: below ~80 rows, sampling noise
+  # alone looks like drift (measured false-alarm rate 18/20 at n=30).
+  min_samples: 80
+  psi_threshold: 0.2
+  ks_pvalue: 0.01
+  drift_share_threshold: 0.5
+
+# Closed-loop retraining triggered by drift (or manually from the Ops panel).
+retrain:
+  auto: true
+  cooldown_seconds: 300
+  epochs: 5
+  lr: 0.001
+  new_batch_holdout: 0.3
+  # Challenger must beat the champion on the NEW data by this much (mean of the
+  # gated metrics) and must not regress on the frozen test set.
+  min_improvement: 0.02

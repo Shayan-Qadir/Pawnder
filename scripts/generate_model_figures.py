@@ -1,4 +1,4 @@
-"""Generate the simple explanation figures used by MODEL_EXPLAINED.md."""
+"""Generate the simple explanation figures used by docs/MODEL_EXPLAINED.md."""
 from __future__ import annotations
 
 import json

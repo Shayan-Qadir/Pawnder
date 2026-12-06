@@ -1,51 +1,193 @@
-name: Pawnder MLOps CI/CD
+name: Pawnder CI/CD (tests → data validation → eval gate → deploy)
 
 on:
-  push:
-    branches: [ main, shayan-dev ]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write # post the eval-gate table on the PR
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+  PAWNDER_REGISTRY_MLFLOW: "0"
+  MLFLOW_DISABLE_AGENT_HINT: "1"
 
 jobs:
-  test_and_gate:
+  # 1. Hermetic unit / API tests: no network, no DVC data required.
+  unit-tests:
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install Stockfish
+        run: sudo apt-get update && sudo apt-get install -y stockfish
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Run tests
+        run: pytest -q --junitxml=reports/junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit
+          path: reports/junit.xml
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.11"
-        cache: 'pip'
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Type-check and build
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund && npm run build
 
-    - name: Install System Dependencies (Stockfish)
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y stockfish
+  # 2. Pull the versioned datasets and run the schema / quality checks.
+  data-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt
+      - name: Configure DagsHub DVC remote
+        env:
+          DAGSHUB_USER: ${{ secrets.DAGSHUB_USER }}
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          if [ -n "$DAGSHUB_TOKEN" ]; then
+            dvc remote modify origin --local auth basic
+            dvc remote modify origin --local user "$DAGSHUB_USER"
+            dvc remote modify origin --local password "$DAGSHUB_TOKEN"
+          else
+            echo "::warning::DAGSHUB_TOKEN secret not set; trying anonymous pull (public repos only)."
+          fi
+      - name: dvc pull
+        run: dvc pull
+      - name: Validate datasets (schema, legal FENs, ranges, duplicates)
+        run: python -m src.data.validation
+      - name: Verify the frozen test set is present and unmodified
+        run: python -m src.evaluation.fixed_test_set info
 
-    - name: Install Python Dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
+  # 3. Model evaluation gate: challenger (this commit) vs champion (base branch).
+  eval-gate:
+    needs: [unit-tests, data-validation]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt
+      - name: Configure DagsHub DVC remote
+        env:
+          DAGSHUB_USER: ${{ secrets.DAGSHUB_USER }}
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          if [ -n "$DAGSHUB_TOKEN" ]; then
+            dvc remote modify origin --local auth basic
+            dvc remote modify origin --local user "$DAGSHUB_USER"
+            dvc remote modify origin --local password "$DAGSHUB_TOKEN"
+          fi
+      - name: Fetch the PRODUCTION (champion) checkpoint from the base branch
+        env:
+          CHAMPION_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          set -euo pipefail
+          REF="$CHAMPION_REF"
+          if [ -z "$REF" ] || [ "$REF" = "0000000000000000000000000000000000000000" ]; then REF="HEAD~1"; fi
+          echo "Champion ref: $REF"
+          # Same DVC cache, the base branch's dvc.lock -> its exact checkpoint.
+          git show "$REF:dvc.lock" > /tmp/champion.dvc.lock
+          cp dvc.lock /tmp/head.dvc.lock
+          cp /tmp/champion.dvc.lock dvc.lock
+          dvc pull models_saved/scenario_model.pt
+          cp models_saved/scenario_model.pt /tmp/champion.pt
+          cp /tmp/head.dvc.lock dvc.lock
+      - name: Pull this commit's data
+        run: dvc pull
+      - name: Retrain the CHALLENGER from this commit's code + params
+        run: python -m src.training.train_base --out /tmp/challenger.pt --no-register
+      - name: Gate - block if the challenger is worse than production
+        run: python -m src.evaluation.gate --champion /tmp/champion.pt --challenger /tmp/challenger.pt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-gate-report
+          path: reports/
+      - name: Comment gate result on the PR
+        if: always() && github.event_name == 'pull_request' && hashFiles('reports/gate_report.md') != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('reports/gate_report.md', 'utf8');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo,
+              issue_number: context.issue.number, body,
+            });
 
-    - name: Run Unit & Integration Tests
-      run: |
-        pytest -v tests/test_game_parser.py tests/test_blunder_detector.py tests/test_models.py tests/test_api.py
-
-    - name: Strict Model Quality Gate Assertion
-      run: |
-        pytest -v tests/test_model_gate.py
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: 20
-        cache: 'npm'
-        cache-dependency-path: frontend/package.json
-
-    - name: Frontend Build & Lint
-      run: |
-        cd frontend
-        npm install
-        npm run build
+  # 4. Deploy ONLY from main and ONLY after every gate above passed.
+  deploy:
+    needs: [unit-tests, frontend, data-validation, eval-gate]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Check deployment secrets
+        id: secrets
+        env:
+          HOST: ${{ secrets.AZURE_VM_HOST }}
+        run: |
+          if [ -z "$HOST" ]; then
+            echo "::warning::AZURE_VM_HOST not set; skipping deploy (see docs/DEPLOYMENT_AZURE.md)."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy to Azure VM over SSH
+        if: steps.secrets.outputs.skip != 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.AZURE_VM_HOST }}
+          username: ${{ secrets.AZURE_VM_USER }}
+          key: ${{ secrets.AZURE_VM_SSH_KEY }}
+          command_timeout: 30m
+          script: |
+            set -e
+            cd ~/Pawnder
+            git fetch origin main
+            git reset --hard origin/main
+            .venv/bin/dvc pull
+            docker compose up -d --build
+            docker image prune -f
+      - name: Smoke test the live deployment
+        if: steps.secrets.outputs.skip != 'true'
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "http://${{ secrets.AZURE_VM_HOST }}/health"; then exit 0; fi
+            sleep 10
+          done
+          echo "Deployment did not become healthy" && exit 1

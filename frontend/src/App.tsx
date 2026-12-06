@@ -3,6 +3,8 @@ import { Chess } from 'chess.js';
 import { ChessBoard } from './components/ChessBoard';
 import { ClockWidget } from './components/ClockWidget';
 import { WeaknessSummary } from './components/WeaknessSummary';
+import { ExplanationPanel } from './components/ExplanationPanel';
+import { OpsPanel } from './components/OpsPanel';
 import {
   importUser,
   predictScenario,
@@ -30,6 +32,8 @@ interface Position {
 }
 
 export function App() {
+  const [view, setView] = useState<'practice' | 'ops'>('practice');
+  const [showHeatmap, setShowHeatmap] = useState<boolean>(false);
   const [username, setUsername] = useState('');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [scenario, setScenario] = useState<Scenario | null>(null);
@@ -327,6 +331,21 @@ export function App() {
           </div>
         </div>
 
+        {/* Practice / Ops tabs */}
+        <nav className="flex items-center gap-1 bg-[#262421] border border-[#363431] rounded-lg p-0.5 text-xs font-semibold">
+          {(['practice', 'ops'] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              className={`px-3 py-1 rounded-md transition ${
+                view === v ? 'bg-[#81b64c] text-black' : 'text-stone-300 hover:text-white'
+              }`}
+            >
+              {v === 'practice' ? 'Practice' : 'MLOps'}
+            </button>
+          ))}
+        </nav>
+
         {/* Username Import Bar — Chess.com is the main platform */}
         <div className="flex items-center gap-2">
           <span className="hidden sm:inline text-xs text-stone-400 font-medium mr-0.5">Chess.com</span>
@@ -366,6 +385,9 @@ export function App() {
       </header>
 
       {/* Main Grid */}
+      {view === 'ops' ? (
+        <OpsPanel />
+      ) : (
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Weakness Summary & Controls */}
         <div className="lg:col-span-4 space-y-5">
@@ -511,6 +533,9 @@ export function App() {
                   disabled={!isGameActive || isLoading}
                   animateMove={isViewingHistory ? null : moveAnimation}
                   evalPercent={evalBarPercent}
+                  heatmap={showHeatmap && !isViewingHistory && displayFen === scenario.fen
+                    ? scenario.explanation?.saliency ?? null
+                    : null}
                 />
                 {isLoading && (
                   <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 rounded-md bg-[#161512]/85 backdrop-blur-[1px] text-center px-4">
@@ -606,6 +631,12 @@ export function App() {
                   </div>
                 )}
               </div>
+
+              <ExplanationPanel
+                scenario={scenario}
+                showHeatmap={showHeatmap}
+                onToggleHeatmap={() => setShowHeatmap((v) => !v)}
+              />
             </div>
           ) : (
             <div className="w-full max-w-md aspect-square rounded-md border-2 border-dashed border-[#363431] bg-[#1e1c19]/60 flex flex-col items-center justify-center gap-3 text-center px-8">
@@ -634,6 +665,7 @@ export function App() {
           )}
         </div>
       </main>
+      )}
     </div>
   );
 }

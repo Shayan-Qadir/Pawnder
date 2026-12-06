@@ -3,9 +3,12 @@ Scenario Routes: Predict and Retrieve Targeted Practice Scenarios
 """
 import hashlib
 import json
+import logging
 import random
 import re
+import time
 import uuid
+from pathlib import Path
 from typing import Any, Optional
 
 import chess
@@ -13,20 +16,28 @@ import torch
 from fastapi import APIRouter, HTTPException
 
 from src.api.schemas import ScenarioPredictRequest, ScenarioResponse
-from src.config import settings, MODELS_DIR, USER_MODEL_DIR
+from src.config import settings, USER_MODEL_DIR
+from src.explain.explainer import explain
 from src.models.scenario_network import ScenarioNetwork
+from src.monitoring import prom
+from src.monitoring.drift import category_of, monitor
+from src.registry.model_registry import get_registry
 from src.models.baseline_knn import BaselineKNNMatcher
 from src.training.dataset import CandidateBankManager, encode_history_tensor
 from src.api.routes.user import USER_CACHE, _load_profile_from_disk
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/scenario", tags=["Scenario"])
 
 bank_mgr = CandidateBankManager()
 baseline = BaselineKNNMatcher()
 
-# Cache candidate embeddings per (model, bank) version. Recomputing a CNN pass
-# over the whole bank on every request was the dominant serving cost.
+# Cache candidate embeddings per (model file version, bank) version. The key
+# includes the checkpoint's mtime+size, so a promoted/rolled-back champion or a
+# re-trained private model can never be served with a stale encoder.
 _EMBEDDING_CACHE: dict[str, torch.Tensor] = {}
+# Loaded checkpoints keyed the same way (hot reload without a restart).
+_MODEL_CACHE: dict[str, tuple[ScenarioNetwork, dict[str, Any]]] = {}
 
 # Recently served FENs per user. Each "Generate New Scenario" click must give
 # the player a genuinely different position, not the deterministic argmax one.
@@ -74,24 +85,6 @@ def _bank_version(candidates: list[dict[str, Any]]) -> str:
 
 def _profile_for(username: str) -> Optional[dict[str, Any]]:
     return USER_CACHE.get(username) or _load_profile_from_disk(username)
-
-
-def _history_tensor(
-    req: ScenarioPredictRequest, model: ScenarioNetwork, username: Optional[str]
-) -> torch.Tensor:
-    """Use the importing player's real blunder history; zeros only for guests."""
-    profile = _profile_for(username) if username else None
-    history = profile.get("sample_blunders", []) if profile else []
-    if not history:
-        return torch.zeros((1, 5, settings.EMBEDDING_DIM + 3), dtype=torch.float32)
-
-    rating = float(profile.get("player_rating", 1300.0))
-    enriched = []
-    for blunder in history:
-        step = dict(blunder)
-        step.setdefault("player_rating", rating)
-        enriched.append(step)
-    return encode_history_tensor(enriched, model.board_encoder, max_seq_len=5)
 
 
 def _align_color(fen: str, player_color: str) -> tuple[str, str]:
@@ -210,12 +203,108 @@ def _pick_varied_candidate(
     return chosen
 
 
+def _file_key(path: Path) -> str:
+    st = path.stat()
+    return f"{path}:{st.st_mtime_ns}:{st.st_size}"
+
+
+def _load_model(path: Path) -> tuple[ScenarioNetwork, dict[str, Any], str]:
+    key = _file_key(path)
+    hit = _MODEL_CACHE.get(key)
+    if hit is None:
+        model = ScenarioNetwork(
+            board_embedding_dim=settings.EMBEDDING_DIM,
+            history_hidden_dim=settings.HISTORY_HIDDEN_DIM,
+        )
+        checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        model.eval()
+        meta = {k: v for k, v in checkpoint.items() if k != "model_state_dict"}
+        if len(_MODEL_CACHE) > 32:
+            _MODEL_CACHE.clear()
+        hit = _MODEL_CACHE[key] = (model, meta)
+    return hit[0], hit[1], key
+
+
+def _resolve_model(username: str) -> tuple[Optional[Path], str, Optional[int], bool]:
+    """Pick the checkpoint to serve: (path, kind, champion_version, private_stale).
+
+    A private model is only used if it was fine-tuned from the CURRENT
+    champion. After a promotion or rollback it is stale, so the champion
+    serves until the player re-imports (which re-personalizes from it).
+    """
+    registry = get_registry()
+    champion_version = registry.champion_version()
+    champion_path = registry.champion_path()
+    personal = USER_MODEL_DIR / f"{username}.pt"
+    if personal.exists():
+        try:
+            _, meta, _ = _load_model(personal)
+            base = meta.get("base_version")
+            fresh = base == champion_version or (base is None and champion_version in (None, 1))
+            if fresh:
+                return personal, "private", champion_version, False
+            if champion_path is not None:
+                return champion_path, "global", champion_version, True
+        except Exception as exc:  # pragma: no cover - corrupt private model
+            logger.warning("Ignoring unreadable private model for %s: %s", username, exc)
+    return champion_path, "global", champion_version, False
+
+
+def _history_steps(username: str) -> list[dict[str, Any]]:
+    profile = _profile_for(username)
+    history = profile.get("sample_blunders", []) if profile else []
+    rating = float(profile.get("player_rating", 1300.0)) if profile else 1300.0
+    steps = []
+    for blunder in history[-5:]:
+        step = dict(blunder)
+        step.setdefault("player_rating", rating)
+        steps.append(step)
+    return steps
+
+
+def _observe(steps: list[dict[str, Any]], selected: dict[str, Any], kind: str,
+             version: Optional[int], confidence: Optional[float]) -> None:
+    """Feed the drift monitor and Prometheus; never let monitoring break serving."""
+    try:
+        if steps:
+            monitor.observe_inputs(steps, source="predict")
+        monitor.observe_prediction(confidence, selected.get("clock_bucket", "60-120s"),
+                                   category_of(selected.get("reason", "")), version)
+        prom.PREDICTIONS.labels(kind, str(version)).inc()
+        if confidence is not None:
+            prom.CONFIDENCE.observe(confidence)
+        from src.retraining.controller import maybe_auto_trigger
+
+        maybe_auto_trigger(monitor.report())
+    except Exception as exc:  # pragma: no cover
+        logger.warning("monitoring hook failed: %s", exc)
+
+
+def _respond(selected: dict[str, Any], player_rating: int, reason: str, **extra: Any) -> ScenarioResponse:
+    fen, color = _align_color(selected["fen"], selected.get("player_color", "white"))
+    clock_bucket = selected.get("clock_bucket", "60-120s")
+    rating_band = selected.get("opponent_rating_band", "1200-1400")
+    return ScenarioResponse(
+        scenario_id=str(uuid.uuid4())[:8],
+        fen=fen,
+        player_color=color,
+        clock_remaining=float(selected.get("clock_remaining", 60.0)),
+        clock_bucket=clock_bucket,
+        opponent_rating_band=rating_band,
+        target_elo=_scenario_target_elo(selected, player_rating, clock_bucket, rating_band),
+        reason=reason,
+        **extra,
+    )
+
+
 @router.post("/predict", response_model=ScenarioResponse)
 def predict_scenario(req: ScenarioPredictRequest):
     """
-    Predicts a scenario conditioned on the player's history. The returned
-    `target_elo` is part of the scenario (derived from its opponent band and
-    clock pressure), and consecutive calls avoid recently served positions.
+    Predicts a scenario conditioned on the player's history and explains it
+    (confidence, top alternatives, score decomposition, history influence and a
+    board saliency map). The returned `target_elo` is part of the scenario, and
+    consecutive calls avoid recently served positions.
     """
     username = (req.username or "").strip().lower()
     if not username:
@@ -230,41 +319,25 @@ def predict_scenario(req: ScenarioPredictRequest):
     profile = _profile_for(username)
     player_rating = int(profile.get("player_rating", req.player_rating)) if profile else int(req.player_rating)
     prefix = "[Personalized]"
+    steps = _history_steps(username)
 
     if req.use_baseline:
         baseline.fit(candidates)
         matched = baseline.predict(player_rating=player_rating, avg_clock=60.0)
         selected = _pick_varied_candidate(candidates, username, preferred=matched)
-        fen, color = _align_color(selected["fen"], selected.get("player_color", "white"))
-        clock_bucket = selected.get("clock_bucket", "60-120s")
-        rating_band = selected.get("opponent_rating_band", "1200-1400")
-        return ScenarioResponse(
-            scenario_id=str(uuid.uuid4())[:8],
-            fen=fen,
-            player_color=color,
-            clock_remaining=float(selected.get("clock_remaining", 60.0)),
-            clock_bucket=clock_bucket,
-            opponent_rating_band=rating_band,
-            target_elo=_scenario_target_elo(selected, player_rating, clock_bucket, rating_band),
-            reason=f"{prefix} [Baseline KNN] {selected.get('reason', 'Scenario matched from rating profile')}",
+        _observe(steps, selected, "baseline", None, None)
+        return _respond(
+            selected, player_rating,
+            f"{prefix} [Baseline KNN] {selected.get('reason', 'Scenario matched from rating profile')}",
+            model_kind="baseline",
         )
 
-    # Neural retrieval. Prefer the player's private fine-tuned model.
-    personal_path = USER_MODEL_DIR / f"{username}.pt"
-    model_path = personal_path if personal_path.exists() else MODELS_DIR / "scenario_model.pt"
-
-    if model_path.exists():
+    model_path, kind, champion_version, stale = _resolve_model(username)
+    if model_path is not None and model_path.exists():
         try:
-            model = ScenarioNetwork(
-                board_embedding_dim=settings.EMBEDDING_DIM,
-                history_hidden_dim=settings.HISTORY_HIDDEN_DIM,
-            )
-            checkpoint = torch.load(model_path, map_location="cpu", weights_only=True)
-            model.load_state_dict(checkpoint["model_state_dict"])
-            model.eval()
-
-            version = _bank_version(candidates)
-            cache_key = f"{model_path}:{version}"
+            start = time.perf_counter()
+            model, meta, model_key = _load_model(model_path)
+            cache_key = f"{model_key}:{_bank_version(candidates)}"
             cand_embeddings = _EMBEDDING_CACHE.get(cache_key)
             if cand_embeddings is None:
                 cand_embeddings = manager.compute_embeddings(model.board_encoder, device="cpu")
@@ -272,52 +345,47 @@ def predict_scenario(req: ScenarioPredictRequest):
             else:
                 manager.embeddings = cand_embeddings
 
-            history = _history_tensor(req, model, username)
+            history = (
+                encode_history_tensor(steps, model.board_encoder, max_seq_len=5)
+                if steps
+                else torch.zeros((1, 5, settings.EMBEDDING_DIM + 3), dtype=torch.float32)
+            )
             with torch.no_grad():
                 outputs = model(history, cand_embeddings)
-                best_idx = _pick_varied_index(
-                    outputs["retrieval_logits"], candidates, username
-                )
-
+                best_idx = _pick_varied_index(outputs["retrieval_logits"], candidates, username)
             best_idx = min(best_idx, len(candidates) - 1)
             selected = candidates[best_idx]
-            fen, color = _align_color(selected["fen"], selected.get("player_color", "white"))
-            # Use the selected game's real clock/opponent metadata so the returned
-            # scenario (and its Stockfish Elo) describes this exact position.
-            clock_bucket = selected.get("clock_bucket", "60-120s")
-            rating_band = selected.get("opponent_rating_band", "1200-1400")
 
-            return ScenarioResponse(
-                scenario_id=str(uuid.uuid4())[:8],
-                fen=fen,
-                player_color=color,
-                clock_remaining=float(selected.get("clock_remaining", 60.0)),
-                clock_bucket=clock_bucket,
-                opponent_rating_band=rating_band,
-                target_elo=_scenario_target_elo(selected, player_rating, clock_bucket, rating_band),
-                reason=(
-                    f"{prefix} [Neural Model"
-                    + (" - private" if personal_path.exists() else "")
-                    + f"] {selected.get('reason', 'High evaluation deterioration stretch')}"
-                ),
+            fen, _ = _align_color(selected["fen"], selected.get("player_color", "white"))
+            explanation = None
+            if req.explain:
+                explanation = explain(model, history, cand_embeddings, candidates, best_idx, steps,
+                                      mirrored=fen != selected["fen"])
+            elapsed = time.perf_counter() - start
+            prom.INFERENCE_LATENCY.labels(kind).observe(elapsed)
+            confidence = explanation["confidence"] if explanation else float(
+                torch.softmax(outputs["retrieval_logits"][0], -1)[best_idx])
+            _observe(steps, selected, kind, champion_version, confidence)
+
+            label = "Neural Model" + (" - private" if kind == "private" else "")
+            return _respond(
+                selected, player_rating,
+                f"{prefix} [{label}] {selected.get('reason', 'High evaluation deterioration stretch')}",
+                model_kind=kind,
+                model_version=champion_version,
+                private_model_stale=stale,
+                confidence=round(confidence, 4),
+                inference_ms=round(elapsed * 1000, 2),
+                explanation=explanation,
             )
         except Exception as exc:  # pragma: no cover - defensive serving fallback
-            import logging
-
-            logging.getLogger(__name__).warning("Neural prediction failed: %s", exc)
+            logger.warning("Neural prediction failed: %s", exc)
 
     # Fallback: still only this player's own bank.
     selected = _pick_varied_candidate(candidates, username, preferred=candidates[0])
-    fen, color = _align_color(selected["fen"], selected.get("player_color", "white"))
-    clock_bucket = selected.get("clock_bucket", "60-120s")
-    rating_band = selected.get("opponent_rating_band", "1200-1400")
-    return ScenarioResponse(
-        scenario_id=str(uuid.uuid4())[:8],
-        fen=fen,
-        player_color=color,
-        clock_remaining=float(selected.get("clock_remaining", 60.0)),
-        clock_bucket=clock_bucket,
-        opponent_rating_band=rating_band,
-        target_elo=_scenario_target_elo(selected, player_rating, clock_bucket, rating_band),
-        reason=f"{prefix} {selected.get('reason', 'Critical game continuation')}",
+    _observe(steps, selected, "fallback", champion_version, None)
+    return _respond(
+        selected, player_rating,
+        f"{prefix} {selected.get('reason', 'Critical game continuation')}",
+        model_kind="fallback",
     )
