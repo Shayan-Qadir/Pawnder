@@ -9,8 +9,8 @@ stages:
       size: 5534
     - path: src/data/game_ingest.py
       hash: md5
-      md5: de7624226df087857376cbcb41fd73d0
-      size: 1396
+      md5: 6ad6ec9ac1a2e03146c80040a2a94a28
+      size: 1438
     params:
       params.yaml:
         data.max_months: 3
@@ -18,15 +18,15 @@ stages:
     outs:
     - path: data/raw/bonc_1_games.json
       hash: md5
-      md5: 72403cd7810ecdb4f678e7578ff8600f
-      size: 988698
+      md5: ffb4c5db47cb486f82ba553a022f7633
+      size: 615348
   extract_targets:
     cmd: python -m src.data.blunder_detector
     deps:
     - path: data/raw/bonc_1_games.json
       hash: md5
-      md5: 72403cd7810ecdb4f678e7578ff8600f
-      size: 988698
+      md5: ffb4c5db47cb486f82ba553a022f7633
+      size: 615348
     - path: src/data/blunder_detector.py
       hash: md5
       md5: 478973ce785135c0edefad176e020b06
@@ -52,43 +52,43 @@ stages:
     outs:
     - path: data/candidate_bank/legal_positions.json
       hash: md5
-      md5: c3053dd3849a078dd6f9e2956ae6285c
-      size: 37049
+      md5: 576596d4efb87e48ef85120a23505455
+      size: 44114
   evaluate:
     cmd: python -m src.training.evaluate
     deps:
     - path: data/candidate_bank/legal_positions.json
       hash: md5
-      md5: c3053dd3849a078dd6f9e2956ae6285c
-      size: 37049
+      md5: 576596d4efb87e48ef85120a23505455
+      size: 44114
     - path: data/raw/bonc_1_games.json
       hash: md5
-      md5: 72403cd7810ecdb4f678e7578ff8600f
-      size: 988698
+      md5: ffb4c5db47cb486f82ba553a022f7633
+      size: 615348
     - path: models_saved/scenario_model.pt
       hash: md5
-      md5: 2788709121703abc9d5999326d0bcd9a
+      md5: 6195fe8bca26ccd4d2da6fddeffbf641
       size: 3773177
     - path: src/data/validation.py
       hash: md5
-      md5: 2c1e24d866261a8701d052fb9f61859e
-      size: 3745
+      md5: 0894edd323bcdecc26f10a69a157672a
+      size: 3839
     - path: src/models/baseline_knn.py
       hash: md5
       md5: 3df27e7e25d566d9277e5c74f9ecdc38
       size: 2535
     - path: src/tracking.py
       hash: md5
-      md5: 34229bb54a59551060b2dd08c5b063f4
-      size: 4872
+      md5: 4b0b6e6679d67d24a7ab871a360ea524
+      size: 5013
     - path: src/training/dataset.py
       hash: md5
       md5: 72b5feb8f7ea1414647d63fdec4bade8
       size: 11867
     - path: src/training/evaluate.py
       hash: md5
-      md5: 0c856144692067472937b770d06f28fa
-      size: 6033
+      md5: 79b9d43dfe75f9babae190fe3f1e3759
+      size: 6181
     params:
       params.yaml:
         data.username: bonc_1
@@ -96,19 +96,19 @@ stages:
     outs:
     - path: metrics.json
       hash: md5
-      md5: 8924c880060617663c5375c84430742e
-      size: 205
+      md5: e1ce7e776a881720eadcdc5755ba555d
+      size: 208
   ingest_base:
     cmd: python -m src.data.lichess_base_ingest
     deps:
     - path: src/data/lichess_base_ingest.py
       hash: md5
-      md5: 67868f27c6f09a97486d74071dd7c37b
-      size: 2901
+      md5: 99dbc3c6fee2abc673baa077ca3a9a36
+      size: 2981
     - path: src/data/lichess_client.py
       hash: md5
-      md5: 544a2374f14d9a011989726c4a08d17c
-      size: 5216
+      md5: 5c8d331d27effafa8e422938606cf837
+      size: 5362
     params:
       params.yaml:
         base_data.max_games_per_user: 40
@@ -119,15 +119,15 @@ stages:
     outs:
     - path: data/raw/lichess_base_games.json
       hash: md5
-      md5: 7ab0e671dc5f81d13ef8e71f13881927
-      size: 42055
+      md5: d667354bb51f0db0dc6460db5060fdd8
+      size: 147696
   extract_base:
     cmd: python -m src.data.lichess_base_extract
     deps:
     - path: data/raw/lichess_base_games.json
       hash: md5
-      md5: 7ab0e671dc5f81d13ef8e71f13881927
-      size: 42055
+      md5: d667354bb51f0db0dc6460db5060fdd8
+      size: 147696
     - path: src/data/blunder_detector.py
       hash: md5
       md5: 478973ce785135c0edefad176e020b06
@@ -138,16 +138,16 @@ stages:
       size: 4907
     - path: src/data/lichess_base_extract.py
       hash: md5
-      md5: eb38104d19f27fb8557db3b24067cdc1
-      size: 3278
+      md5: e18de2bd59c1994472623aa4ea70c971
+      size: 3368
     - path: src/data/lichess_base_ingest.py
       hash: md5
-      md5: 67868f27c6f09a97486d74071dd7c37b
-      size: 2901
+      md5: 99dbc3c6fee2abc673baa077ca3a9a36
+      size: 2981
     - path: src/data/lichess_client.py
       hash: md5
-      md5: 544a2374f14d9a011989726c4a08d17c
-      size: 5216
+      md5: 5c8d331d27effafa8e422938606cf837
+      size: 5362
     - path: src/engine/stockfish_manager.py
       hash: md5
       md5: 8af4eb726798baf4c205847ed8bbaa5d
@@ -161,31 +161,31 @@ stages:
     outs:
     - path: data/candidate_bank/lichess_base.json
       hash: md5
-      md5: fb09c301ea9bfe488907a8891731c34e
-      size: 39685
+      md5: 9e2711a2216f6678a6f02b3a5107dc84
+      size: 71479
   train_base:
     cmd: python -m src.training.train_base
     deps:
     - path: data/candidate_bank/lichess_base.json
       hash: md5
-      md5: fb09c301ea9bfe488907a8891731c34e
-      size: 39685
+      md5: 9e2711a2216f6678a6f02b3a5107dc84
+      size: 71479
     - path: data/raw/lichess_base_games.json
       hash: md5
-      md5: 7ab0e671dc5f81d13ef8e71f13881927
-      size: 42055
+      md5: d667354bb51f0db0dc6460db5060fdd8
+      size: 147696
     - path: src/data/game_parser.py
       hash: md5
       md5: 7450a1a92551384096554675ca456768
       size: 4907
     - path: src/data/lichess_base_extract.py
       hash: md5
-      md5: eb38104d19f27fb8557db3b24067cdc1
-      size: 3278
+      md5: e18de2bd59c1994472623aa4ea70c971
+      size: 3368
     - path: src/data/validation.py
       hash: md5
-      md5: 2c1e24d866261a8701d052fb9f61859e
-      size: 3745
+      md5: 0894edd323bcdecc26f10a69a157672a
+      size: 3839
     - path: src/models/board_encoder.py
       hash: md5
       md5: 332c9d21b919de2f54aafd5ae0c0c81e
@@ -200,8 +200,8 @@ stages:
       size: 3672
     - path: src/tracking.py
       hash: md5
-      md5: 34229bb54a59551060b2dd08c5b063f4
-      size: 4872
+      md5: 4b0b6e6679d67d24a7ab871a360ea524
+      size: 5013
     - path: src/training/dataset.py
       hash: md5
       md5: 72b5feb8f7ea1414647d63fdec4bade8
@@ -212,8 +212,8 @@ stages:
       size: 8628
     - path: src/training/train_base.py
       hash: md5
-      md5: 2c2c26215e84998a137494d6cb799fdd
-      size: 4054
+      md5: 27bde61c190a004baf73df1fcd4e83cb
+      size: 4157
     params:
       params.yaml:
         train.batch_size: 8
@@ -224,51 +224,51 @@ stages:
     outs:
     - path: models_saved/scenario_model.pt
       hash: md5
-      md5: 2788709121703abc9d5999326d0bcd9a
+      md5: 6195fe8bca26ccd4d2da6fddeffbf641
       size: 3773177
   evaluate_usefulness:
     cmd: python -m src.training.evaluate_usefulness
     deps:
     - path: data/candidate_bank/users/1tshassan.json
       hash: md5
-      md5: 5abe292392c49a05b47bc81de09ee3f9
-      size: 43479
+      md5: cef06d03996f5eee963420ee965c9155
+      size: 39477
     - path: data/candidate_bank/users/bonc_1.json
       hash: md5
-      md5: fe92cba1afc24d4ac76d40dcc270f837
-      size: 23507
+      md5: 066dca975c532eb08242b9dda1a02119
+      size: 13169
     - path: data/raw/1tshassan_games.json
       hash: md5
       md5: 331d4c1f66bebe042f984354d8154814
       size: 45023
     - path: data/raw/bonc_1_games.json
       hash: md5
-      md5: 72403cd7810ecdb4f678e7578ff8600f
-      size: 988698
+      md5: ffb4c5db47cb486f82ba553a022f7633
+      size: 615348
     - path: models_saved/scenario_model.pt
       hash: md5
-      md5: 2788709121703abc9d5999326d0bcd9a
+      md5: 6195fe8bca26ccd4d2da6fddeffbf641
       size: 3773177
     - path: src/data/validation.py
       hash: md5
-      md5: 2c1e24d866261a8701d052fb9f61859e
-      size: 3745
+      md5: 0894edd323bcdecc26f10a69a157672a
+      size: 3839
     - path: src/models/scenario_network.py
       hash: md5
       md5: e2a17457c399e392ac9c10acfd109553
       size: 3672
     - path: src/tracking.py
       hash: md5
-      md5: 34229bb54a59551060b2dd08c5b063f4
-      size: 4872
+      md5: 4b0b6e6679d67d24a7ab871a360ea524
+      size: 5013
     - path: src/training/dataset.py
       hash: md5
       md5: 72b5feb8f7ea1414647d63fdec4bade8
       size: 11867
     - path: src/training/evaluate_usefulness.py
       hash: md5
-      md5: 127ab86b8f14ad11be1d1d6e4782a0eb
-      size: 11368
+      md5: 0065692b5e03bb4a649e5a97eb28edcc
+      size: 11642
     - path: src/training/train.py
       hash: md5
       md5: 0b3ecb204c30544017162d0f24d969e2
@@ -276,5 +276,5 @@ stages:
     outs:
     - path: metrics_usefulness.json
       hash: md5
-      md5: 7dab2fb4322ad4ba3eaaf8667b2914c4
-      size: 2229
+      md5: 8912fe5513f4ebda844c93c563522482
+      size: 1456

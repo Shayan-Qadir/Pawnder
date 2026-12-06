@@ -1,8 +1,8 @@
 {
-  "samples_evaluated": 20,
+  "samples_evaluated": 23,
   "baseline_top1_accuracy": 0.0,
-  "scenario_top1_accuracy": 0.1,
+  "scenario_top1_accuracy": 0.0435,
   "clock_bucket_accuracy": 1.0,
-  "avg_inference_latency_ms": 2.73,
+  "avg_inference_latency_ms": 2.99,
   "legality_guarantee_pct": 100.0
 }
