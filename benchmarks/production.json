@@ -1,0 +1,41 @@
+{
+  "description": "Production (champion) metrics on the frozen test set. Record only; the gate always re-scores the champion in the same CI job.",
+  "recorded": "2026-12-06T02:47:59Z",
+  "fixed_set_sha256": "c588cbcf7a77e0ab46c6bb2ac9bfe8869eda0096a1e97e7b145ba195c07c8cad",
+  "champion_sha256": "49b8ce347a776c18485fddb84b7a0fb553988c7a02ce27072d12905162d2247d",
+  "metrics": {
+    "n": 29,
+    "top1": 0.0,
+    "top5": 0.5172,
+    "category": 0.9655,
+    "clock_bucket_acc": 1.0,
+    "rating_band_acc": 1.0,
+    "legality_pct": 100.0,
+    "avg_latency_ms": 2.678,
+    "p95_latency_ms": 4.769
+  },
+  "per_user": {
+    "bonc_1": {
+      "n": 10,
+      "top1": 0.0,
+      "top5": 0.2,
+      "category": 1.0,
+      "clock_bucket_acc": 1.0,
+      "rating_band_acc": 1.0,
+      "legality_pct": 100.0,
+      "avg_latency_ms": 2.329,
+      "p95_latency_ms": 3.876
+    },
+    "1tshassan": {
+      "n": 19,
+      "top1": 0.0,
+      "top5": 0.6842,
+      "category": 0.9474,
+      "clock_bucket_acc": 1.0,
+      "rating_band_acc": 1.0,
+      "legality_pct": 100.0,
+      "avg_latency_ms": 2.862,
+      "p95_latency_ms": 4.751
+    }
+  }
+}
