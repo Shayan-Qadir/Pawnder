@@ -149,6 +149,7 @@ jobs:
             });
 
   # 4. Deploy ONLY from main and ONLY after every gate above passed.
+  # Host: AWS EC2 (ap-southeast-2), reached at a static Elastic IP.
   deploy:
     needs: [unit-tests, frontend, data-validation, eval-gate]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -161,19 +162,19 @@ jobs:
       - name: Check deployment secrets
         id: secrets
         env:
-          HOST: ${{ secrets.AZURE_VM_HOST }}
+          HOST: ${{ secrets.AWS_VM_HOST }}
         run: |
           if [ -z "$HOST" ]; then
-            echo "::warning::AZURE_VM_HOST not set; skipping deploy (see docs/DEPLOYMENT_AZURE.md)."
+            echo "::warning::AWS_VM_HOST not set; skipping deploy."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Deploy to Azure VM over SSH
+      - name: Deploy to AWS EC2 over SSH
         if: steps.secrets.outputs.skip != 'true'
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.AZURE_VM_HOST }}
-          username: ${{ secrets.AZURE_VM_USER }}
-          key: ${{ secrets.AZURE_VM_SSH_KEY }}
+          host: ${{ secrets.AWS_VM_HOST }}
+          username: ${{ secrets.AWS_VM_USER }}
+          key: ${{ secrets.AWS_VM_SSH_KEY }}
           command_timeout: 30m
           script: |
             set -e
@@ -187,7 +188,7 @@ jobs:
         if: steps.secrets.outputs.skip != 'true'
         run: |
           for i in $(seq 1 30); do
-            if curl -fsS "http://${{ secrets.AZURE_VM_HOST }}/health"; then exit 0; fi
+            if curl -fsS "http://${{ secrets.AWS_VM_HOST }}/health"; then exit 0; fi
             sleep 10
           done
           echo "Deployment did not become healthy" && exit 1
