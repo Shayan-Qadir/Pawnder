@@ -185,7 +185,9 @@ jobs:
             cd ~/Pawnder
             git fetch origin main
             git reset --hard origin/main
-            .venv/bin/dvc pull
+            # The host is a deployment target, not a workspace: force the
+            # tracked data to match this commit (server-side edits are discarded).
+            .venv/bin/dvc pull --force
             docker compose up -d --build
             docker image prune -f
       - name: Smoke test the live deployment
