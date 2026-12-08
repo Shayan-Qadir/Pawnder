@@ -81,6 +81,10 @@ jobs:
           fi
       - name: dvc pull
         run: dvc pull
+      # `dvc pull` covers stage outputs only; the demo user banks are
+      # standalone .dvc files, so pull them explicitly.
+      - name: dvc pull standalone datasets
+        run: dvc pull $(git ls-files '*.dvc')
       - name: Validate datasets (schema, legal FENs, ranges, duplicates)
         run: python -m src.data.validation
       - name: Verify the frozen test set is present and unmodified
